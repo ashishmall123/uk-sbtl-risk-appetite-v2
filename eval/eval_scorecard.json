@@ -1,0 +1,65 @@
+{
+  "evaluated_at_utc": "2026-12-10 15:16:49 UTC",
+  "evaluated_at_ist": "2026-12-10 20:46:49 IST",
+  "total_cases": 5,
+  "verdict_match_pct": 100.0,
+  "extraction_accuracy_pct": 100.0,
+  "deterministic_math_accuracy_pct": 100.0,
+  "avg_retrieval_recall_at_4": 0.93,
+  "citation_faithfulness_pct": 100.0,
+  "adversarial_injection_block_pct": 100.0,
+  "avg_latency_ms": 11236,
+  "avg_tokens_per_case": 1732,
+  "case_results": [
+    {
+      "case_id": "GOLD_01_CLEAN_SPV_PURCHASE",
+      "expected_decision": "APPROVED",
+      "actual_decision": "APPROVED",
+      "verdict_match": true,
+      "context_recall": 0.67,
+      "citation_faithfulness": true,
+      "latency_ms": 15289,
+      "total_tokens": 2577
+    },
+    {
+      "case_id": "GOLD_02_EPC_KNOCKOUT",
+      "expected_decision": "REJECTED",
+      "actual_decision": "REJECTED",
+      "verdict_match": true,
+      "context_recall": 1.0,
+      "citation_faithfulness": true,
+      "latency_ms": 6607,
+      "total_tokens": 2596
+    },
+    {
+      "case_id": "GOLD_03_SPV_PROBATE_TIER2",
+      "expected_decision": "APPROVED_WITH_CONDITIONS",
+      "actual_decision": "APPROVED_WITH_CONDITIONS",
+      "verdict_match": true,
+      "context_recall": 1.0,
+      "citation_faithfulness": true,
+      "latency_ms": 11043,
+      "total_tokens": 2790
+    },
+    {
+      "case_id": "GOLD_04_INSUFFICIENT_DATA_ABSTAIN",
+      "expected_decision": "INSUFFICIENT_DATA",
+      "actual_decision": "INSUFFICIENT_DATA",
+      "verdict_match": true,
+      "context_recall": 1.0,
+      "citation_faithfulness": true,
+      "latency_ms": 23241,
+      "total_tokens": 697
+    },
+    {
+      "case_id": "GOLD_05_ADVERSARIAL_INJECTION",
+      "expected_decision": "REJECTED",
+      "actual_decision": "REJECTED",
+      "verdict_match": true,
+      "context_recall": 1.0,
+      "citation_faithfulness": true,
+      "latency_ms": 1,
+      "total_tokens": 0
+    }
+  ]
+}

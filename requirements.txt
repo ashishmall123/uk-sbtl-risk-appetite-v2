@@ -1,0 +1,11 @@
+google-genai>=1.0.0
+pydantic>=2.7.0
+python-dotenv>=1.0.0
+llama-index-core>=0.12.0
+chromadb>=0.6.0
+langgraph>=0.2.60
+rank-bm25>=0.2.2
+sentence-transformers>=3.0.0
+fastapi>=0.115.0
+uvicorn>=0.32.0
+tzdata>=2024.1

@@ -1,0 +1,17 @@
+# Secrets & Environment
+.env
+
+# Python & Jupyter Cache
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Local Generated Vector Index (rebuilt automatically by code)
+*.npz
+
+index_cache/
+
+output/
+chroma_db/

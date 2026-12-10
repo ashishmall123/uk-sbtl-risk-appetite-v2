@@ -1,0 +1,10 @@
+.git
+.gitignore
+.env
+.vscode
+__pycache__/
+*.py[cod]
+*$py.class
+chroma_db/
+output/
+.pytest_cache/
