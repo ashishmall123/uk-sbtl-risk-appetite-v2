@@ -182,7 +182,8 @@ class UnderwritingOrchestrator:
             " ".join(f"{fl.rule_id} {fl.message}" for fl in flags),
         ]
         search_query = " | ".join(query_parts)
-        chunks, embed_tokens = self.retriever.retrieve(query=search_query, top_k=4)
+        triggered_ids = [fl.rule_id for fl in flags]
+        chunks, embed_tokens = self.retriever.retrieve(query=search_query, triggered_rule_ids=triggered_ids, top_k=8)
         ms = max(1, int((time.perf_counter() - t0) * 1000))
 
         telemetry = list(state.get("node_telemetry", []))
