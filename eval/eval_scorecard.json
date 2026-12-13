@@ -1,6 +1,6 @@
 {
-  "evaluated_at_utc": "2026-12-10 15:16:49 UTC",
-  "evaluated_at_ist": "2026-12-10 20:46:49 IST",
+  "evaluated_at_utc": "2026-12-13 18:37:44 UTC",
+  "evaluated_at_ist": "2026-12-14 00:07:44 IST",
   "total_cases": 5,
   "verdict_match_pct": 100.0,
   "extraction_accuracy_pct": 100.0,
@@ -8,8 +8,8 @@
   "avg_retrieval_recall_at_4": 0.93,
   "citation_faithfulness_pct": 100.0,
   "adversarial_injection_block_pct": 100.0,
-  "avg_latency_ms": 11236,
-  "avg_tokens_per_case": 1732,
+  "avg_latency_ms": 3761,
+  "avg_tokens_per_case": 1929,
   "case_results": [
     {
       "case_id": "GOLD_01_CLEAN_SPV_PURCHASE",
@@ -18,8 +18,8 @@
       "verdict_match": true,
       "context_recall": 0.67,
       "citation_faithfulness": true,
-      "latency_ms": 15289,
-      "total_tokens": 2577
+      "latency_ms": 4810,
+      "total_tokens": 2435
     },
     {
       "case_id": "GOLD_02_EPC_KNOCKOUT",
@@ -28,8 +28,8 @@
       "verdict_match": true,
       "context_recall": 1.0,
       "citation_faithfulness": true,
-      "latency_ms": 6607,
-      "total_tokens": 2596
+      "latency_ms": 6030,
+      "total_tokens": 2739
     },
     {
       "case_id": "GOLD_03_SPV_PROBATE_TIER2",
@@ -38,8 +38,8 @@
       "verdict_match": true,
       "context_recall": 1.0,
       "citation_faithfulness": true,
-      "latency_ms": 11043,
-      "total_tokens": 2790
+      "latency_ms": 6619,
+      "total_tokens": 3778
     },
     {
       "case_id": "GOLD_04_INSUFFICIENT_DATA_ABSTAIN",
@@ -48,7 +48,7 @@
       "verdict_match": true,
       "context_recall": 1.0,
       "citation_faithfulness": true,
-      "latency_ms": 23241,
+      "latency_ms": 1348,
       "total_tokens": 697
     },
     {
