@@ -9,6 +9,8 @@ class PolicyChunk(BaseModel):
     heading: str
     content: str
     content_hash: str
+    policy_version: str = "2026.12"
+    min_clearance: int = 1  # 1=broker_support, 2=underwriter, 3=senior_underwriter
     rerank_score: Optional[float] = None
 
 
@@ -111,6 +113,7 @@ class UnderwritingDecision(BaseModel):
     timestamp_utc: str
     timestamp_ist: str
     submission_channel: str
+    policy_version: str = "2026.12"
     case_reference: str
     applicant_name: str
     final_decision: Literal[

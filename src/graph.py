@@ -1,7 +1,7 @@
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Dict, List, Literal, Optional, TypedDict
+from typing import Dict, List, Literal, Optional, Tuple, TypedDict
 from zoneinfo import ZoneInfo
 
 from langgraph.checkpoint.memory import MemorySaver
@@ -26,7 +26,10 @@ from src.schemas import (
 class UnderwritingState(TypedDict, total=False):
     thread_id: str
     submission_channel: str
+    policy_version: str
     auto_approve_refers: bool
+    user_clearance: int
+    decompose_queries: bool
     raw_broker_notes: str
     sanitized_notes: str
     wrapped_notes: str
@@ -183,7 +186,14 @@ class UnderwritingOrchestrator:
         ]
         search_query = " | ".join(query_parts)
         triggered_ids = [fl.rule_id for fl in flags]
-        chunks, embed_tokens = self.retriever.retrieve(query=search_query, triggered_rule_ids=triggered_ids, top_k=8)
+        chunks, embed_tokens = self.retriever.retrieve(
+            query=search_query,
+            triggered_rule_ids=triggered_ids,
+            top_k=8,
+            user_clearance=state.get("user_clearance", 2),
+            decompose_queries=state.get("decompose_queries", False),
+            policy_version=state.get("policy_version", self.retriever.policy_version),
+        )
         ms = max(1, int((time.perf_counter() - t0) * 1000))
 
         telemetry = list(state.get("node_telemetry", []))
@@ -251,6 +261,7 @@ class UnderwritingOrchestrator:
             timestamp_utc=now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
             timestamp_ist=now_ist.strftime("%Y-%m-%d %H:%M:%S IST"),
             submission_channel=state.get("submission_channel", "cli_batch"),
+            policy_version=state.get("policy_version", self.retriever.policy_version),
             case_reference=case_ref,
             applicant_name=applicant_name,
             final_decision=state["final_decision"],
@@ -324,6 +335,9 @@ class UnderwritingOrchestrator:
         submission_channel: str = "cli_batch",
         auto_approve_refers: bool = True,
         thread_id: Optional[str] = None,
+        user_clearance: int = 2,
+        decompose_queries: bool = False,
+        policy_version: Optional[str] = None,
     ) -> Tuple[Optional[UnderwritingDecision], UnderwritingState]:
         tid = thread_id or f"thr_{uuid.uuid4().hex[:8]}"
         config = {"configurable": {"thread_id": tid}}
@@ -331,7 +345,10 @@ class UnderwritingOrchestrator:
         initial_state: UnderwritingState = {
             "thread_id": tid,
             "submission_channel": submission_channel,
+            "policy_version": policy_version or self.retriever.policy_version,
             "auto_approve_refers": auto_approve_refers,
+            "user_clearance": user_clearance,
+            "decompose_queries": decompose_queries,
             "raw_broker_notes": broker_notes,
             "node_telemetry": [],
         }

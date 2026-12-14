@@ -1,13 +1,8 @@
 import math
-import os
-import random
-import time
 from typing import List, Optional, Tuple
 
-from dotenv import load_dotenv
-from google import genai
-from google.genai import types
-
+from src.llm_router import LLMRouter
+from src.prompts import get_prompt
 from src.schemas import (
     ApplicationFacts,
     DocumentChecklist,
@@ -16,35 +11,13 @@ from src.schemas import (
     RiskFlag,
 )
 
-load_dotenv()
-
-PRIMARY_MODEL = "gemini-3.5-flash-lite"
-FALLBACK_MODEL = "gemini-3.5-flash-lite"
-
-COMMENTARY_SYSTEM_PROMPT = """You are a Senior UK Specialist Buy-to-Let (SBTL) Credit Underwriter writing an executive credit memo.
-Write a crisp, factual, 4-section underwriting commentary grounded strictly in the provided deterministic metrics, risk flags, and retrieved policy chunks.
-
-REQUIRED SECTIONS (use exact Markdown headings):
-### 1. Executive Decision & Deal Overview
-### 2. Affordability & Stress-Test Analysis
-### 3. Policy Exceptions, Risk Flags & Mitigants
-### 4. Mandatory Packaging & Pre-Offer Conditions
-
-STRICT GROUNDING RULES:
-1. Cite policy rules inline using exact square-bracket tags like [RULE_PORT_01] ONLY from the Retrieved Policy Context provided.
-2. Never invent or cite any rule ID that is not explicitly present in the Retrieved Policy Context.
-3. Never recalculate or alter the deterministic LTV, Stressed Rate, ICR, C&I Coverage, or Final Decision supplied to you.
-"""
-
 
 class AppetiteEngine:
     """Deterministic UK SBTL underwriting engine + grounded LLM commentary generator."""
 
-    def __init__(self):
-        self.client = genai.Client(
-            api_key=os.getenv("GEMINI_API_KEY"),
-            http_options=types.HttpOptions(timeout=30000),
-        )
+    def __init__(self, router: Optional[LLMRouter] = None):
+        self.router = router or LLMRouter(timeout_ms=30000)
+        self.commentary_prompt = get_prompt("commentary")
 
     @staticmethod
     def _calculate_annual_ci_payment(principal: float, annual_rate_pct: float, term_years: int) -> float:
@@ -313,8 +286,6 @@ class AppetiteEngine:
         retrieved_chunks: List[PolicyChunk],
     ) -> Tuple[str, NodeTelemetry]:
         """Generates grounded 4-part underwriter credit commentary citing retrieved policy rules."""
-        start_time = time.perf_counter()
-
         policy_context = "\n\n".join(
             f"[{c.rule_id}] ({c.heading}):\n{c.content}" for c in retrieved_chunks
         ) or "No external policy chunks retrieved."
@@ -337,37 +308,17 @@ RETRIEVED POLICY CONTEXT (Cite ONLY rule IDs listed below):
 {policy_context}
 """
 
-        models_to_try = [PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL]
-        last_error: Exception | None = None
-
-        for attempt, model_name in enumerate(models_to_try):
-            try:
-                response = self.client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=COMMENTARY_SYSTEM_PROMPT,
-                        temperature=0.0,
-                        max_output_tokens=1400,
-                    ),
-                )
-                latency_ms = int((time.perf_counter() - start_time) * 1000)
-                usage = getattr(response, "usage_metadata", None)
-                prompt_tokens = getattr(usage, "prompt_token_count", 0) or 0
-                completion_tokens = getattr(usage, "candidates_token_count", 0) or 0
-
-                telemetry = NodeTelemetry(
-                    node_name="Node 5 (Commentary)",
-                    latency_ms=latency_ms,
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    model_used=model_name,
-                )
-                return response.text.strip(), telemetry
-
-            except Exception as exc:
-                last_error = exc
-                if attempt < len(models_to_try) - 1:
-                    time.sleep((2 ** attempt) + random.uniform(0.1, 0.5))
-
-        raise RuntimeError(f"Commentary generation failed: {last_error}")
+        raw_text, latency_ms, prompt_tokens, completion_tokens, model_used = self.router.generate(
+            contents=prompt,
+            system_instruction=self.commentary_prompt.system_prompt,
+            temperature=0.0,
+            max_output_tokens=1400,
+        )
+        telemetry = NodeTelemetry(
+            node_name=f"Node 5 (Commentary | {self.commentary_prompt.version})",
+            latency_ms=latency_ms,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            model_used=model_used,
+        )
+        return raw_text, telemetry
