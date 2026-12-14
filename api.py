@@ -10,12 +10,13 @@ from src.graph import UnderwritingOrchestrator
 from src.schemas import HitlApprovalRequest, TriageRequest, UnderwritingDecision
 
 app = FastAPI(
-    title="UK SBTL Risk Appetite & Triage API (v2)",
+    title="UK SBTL Risk Appetite & Triage API (v2.1)",
     description=(
-        "Enterprise Gen AI Underwriting Triage Service powered by LlamaIndex, ChromaDB, "
-        "Hybrid BM25+Dense RRF + Cross-Encoder Re-Ranking, LangGraph HITL, and Responsible AI Guardrails."
+        "Enterprise Gen AI Underwriting Triage Service powered by Matryoshka 768d MRL ChromaDB, "
+        "Parent-Child Hierarchical Hybrid BM25+Dense RRF + Cross-Encoder Re-Ranking, Pre-Retrieval RBAC, "
+        "LangGraph HITL, and Responsible AI Guardrails."
     ),
-    version="2.0.0",
+    version="2.1.0",
 )
 
 orchestrator = UnderwritingOrchestrator(force_reindex=False)
@@ -28,7 +29,8 @@ def health_check() -> Dict[str, Any]:
     now_ist = now_utc.astimezone(ZoneInfo("Asia/Kolkata"))
     return {
         "status": "healthy",
-        "service": "uk-sbtl-risk-appetite-v2",
+        "service": "uk-sbtl-risk-appetite-v2.1",
+        "policy_version": orchestrator.retriever.policy_version,
         "indexed_policy_rules": len(orchestrator.retriever.all_chunks),
         "timestamp_utc": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
         "timestamp_ist": now_ist.strftime("%Y-%m-%d %H:%M:%S IST"),
@@ -43,6 +45,9 @@ def triage_application(payload: TriageRequest) -> Any:
             broker_notes=payload.broker_notes,
             submission_channel=payload.submission_channel,
             auto_approve_refers=payload.auto_approve_refers,
+            user_clearance=getattr(payload, "user_clearance", 2),
+            decompose_queries=getattr(payload, "decompose_queries", False),
+            policy_version=getattr(payload, "policy_version", None),
         )
     except Exception as exc:
         raise HTTPException(

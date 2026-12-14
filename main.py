@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import List
 from zoneinfo import ZoneInfo
 
+from src.doc_parser import parse_document
 from src.graph import UnderwritingOrchestrator
 from src.schemas import UnderwritingDecision
 
@@ -13,6 +14,7 @@ CASES_DIR = PROJECT_ROOT / "sample_cases"
 OUTPUT_DIR = PROJECT_ROOT / "output"
 AUDIT_CSV_PATH = OUTPUT_DIR / "underwriting_audit_log.csv"
 REPORT_TXT_PATH = OUTPUT_DIR / "underwriting_report.txt"
+SUPPORTED_CASE_EXTS = {".txt", ".pdf", ".png", ".jpg", ".jpeg"}
 
 
 def format_decision_report(d: UnderwritingDecision) -> str:
@@ -34,7 +36,7 @@ def format_decision_report(d: UnderwritingDecision) -> str:
 
     lines = [
         "=" * 100,
-        f"CASE REF         : {d.case_reference} | THREAD: {d.thread_id} | CHANNEL: {d.submission_channel}",
+        f"CASE REF         : {d.case_reference} | THREAD: {d.thread_id} | POLICY: {d.policy_version} | CHANNEL: {d.submission_channel}",
         f"APPLICANT        : {d.applicant_name}",
         f"FINAL DECISION   : {d.final_decision}",
         f"METRICS          : LTV: {ltv_str} | Stressed Rate: {stress_str} | ICR: {icr_str} | C&I Cov: {ci_str}",
@@ -115,6 +117,7 @@ def export_decisions_to_csv(decisions: List[UnderwritingDecision], csv_path: Pat
         "timestamp_utc",
         "timestamp_ist",
         "thread_id",
+        "policy_version",
         "submission_channel",
         "case_reference",
         "applicant_name",
@@ -148,6 +151,7 @@ def export_decisions_to_csv(decisions: List[UnderwritingDecision], csv_path: Pat
                     "timestamp_utc": d.timestamp_utc,
                     "timestamp_ist": d.timestamp_ist,
                     "thread_id": d.thread_id,
+                    "policy_version": d.policy_version,
                     "submission_channel": d.submission_channel,
                     "case_reference": d.case_reference,
                     "applicant_name": d.applicant_name,
@@ -197,7 +201,7 @@ def resolve_case_files(args: argparse.Namespace) -> List[Path]:
     if not CASES_DIR.exists():
         raise FileNotFoundError(f"Sample cases directory not found: {CASES_DIR}")
 
-    files = sorted(CASES_DIR.glob("*.txt"))
+    files = sorted(p for p in CASES_DIR.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_CASE_EXTS)
     if args.latest:
         files = sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[: args.latest]
     elif args.limit:
@@ -206,10 +210,23 @@ def resolve_case_files(args: argparse.Namespace) -> List[Path]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="UK SBTL Risk Appetite & Triage Engine (v2)")
-    parser.add_argument("--file", type=str, help="Path to a single broker note .txt file")
-    parser.add_argument("--latest", type=int, help="Process only the N most recently modified .txt files")
-    parser.add_argument("--limit", type=int, help="Process only the first N .txt files")
+    parser = argparse.ArgumentParser(description="UK SBTL Risk Appetite & Triage Engine (v2.1)")
+    parser.add_argument("--file", type=str, help="Path to a broker submission (.txt, .pdf, .png, .jpg, .jpeg)")
+    parser.add_argument("--latest", type=int, help="Process only the N most recently modified case files")
+    parser.add_argument("--limit", type=int, help="Process only the first N case files")
+    parser.add_argument(
+        "--clearance",
+        type=int,
+        default=2,
+        choices=[1, 2, 3],
+        help="RBAC policy clearance tier (1=Junior UW, 2=Standard UW, 3=Senior Mandate/Sanctions)",
+    )
+    parser.add_argument(
+        "--decompose",
+        action="store_true",
+        help="Enable multi-exception sub-query decomposition during Hybrid RAG retrieval",
+    )
+    parser.add_argument("--policy-version", type=str, default=None, help="Pin retrieval to a specific policy version")
     parser.add_argument(
         "--interactive",
         action="store_true",
@@ -220,22 +237,29 @@ def main() -> None:
 
     case_files = resolve_case_files(args)
     if not case_files:
-        print("No .txt case files found to evaluate.")
+        print("No supported case files (.txt, .pdf, .png, .jpg, .jpeg) found to evaluate.")
         return
 
     orchestrator = UnderwritingOrchestrator(force_reindex=args.reindex)
     decisions: List[UnderwritingDecision] = []
 
-    print(f"\n=== UK SBTL RISK APPETITE ENGINE v2 ({len(case_files)} CASE(S)) ===\n", flush=True)
+    print(f"\n=== UK SBTL RISK APPETITE ENGINE v2.1 ({len(case_files)} CASE(S)) ===\n", flush=True)
 
     for idx, case_file in enumerate(case_files, start=1):
         print(f"[{idx}/{len(case_files)}] Evaluating {case_file.name}...", flush=True)
-        raw_notes = case_file.read_text(encoding="utf-8")
+        raw_notes = (
+            case_file.read_text(encoding="utf-8")
+            if case_file.suffix.lower() == ".txt"
+            else parse_document(case_file)
+        )
 
         decision, state = orchestrator.run_case(
             broker_notes=raw_notes,
             submission_channel=f"cli ({case_file.name})",
             auto_approve_refers=not args.interactive,
+            user_clearance=args.clearance,
+            decompose_queries=args.decompose,
+            policy_version=args.policy_version,
         )
 
         # If --interactive is enabled and LangGraph paused before hitl_gate:
