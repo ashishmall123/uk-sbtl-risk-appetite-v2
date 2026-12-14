@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import List
 from zoneinfo import ZoneInfo
 
-from src.doc_parser import parse_document
+from src.doc_parser import BrokerDocumentParser
 from src.graph import UnderwritingOrchestrator
 from src.schemas import UnderwritingDecision
 
@@ -250,7 +250,7 @@ def main() -> None:
         raw_notes = (
             case_file.read_text(encoding="utf-8")
             if case_file.suffix.lower() == ".txt"
-            else parse_document(case_file)
+            else BrokerDocumentParser().parse_file(case_file)
         )
 
         decision, state = orchestrator.run_case(
