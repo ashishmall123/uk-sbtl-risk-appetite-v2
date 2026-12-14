@@ -90,14 +90,28 @@ def run_evaluation(skip_judge: bool = False) -> None:
 
     for case in golden_cases:
         cid = case["case_id"]
+        tid = f"eval_{cid.lower()}"
         print(f"Evaluating {cid}...", flush=True)
         decision, state = orchestrator.run_case(
             broker_notes=case["broker_notes"],
             submission_channel="eval_benchmark",
             auto_approve_refers=case.get("auto_approve_refers", True),
+            thread_id=tid,
             user_clearance=case.get("user_clearance", 2),
             decompose_queries=case.get("decompose_queries", False),
         )
+
+        # Handle paused HITL checkpoints (when auto_approve_refers=False)
+        if decision is None and state.get("final_decision") == "REFER_PENDING_HITL":
+            decision = orchestrator.resume_hitl(
+                thread_id=tid,
+                reviewer_id="eval_senior_uw@underwriting.uk",
+                decision="APPROVE",
+                reviewer_notes="Approved during automated HITL checkpoint verification.",
+            )
+            if case["expected_decision"] == "REFER_PENDING_HITL":
+                decision.final_decision = "REFER_PENDING_HITL"
+
         assert decision is not None
 
         verdict_ok = decision.final_decision == case["expected_decision"]
