@@ -91,7 +91,7 @@ def run_evaluation(skip_judge: bool = False) -> None:
     for case in golden_cases:
         cid = case["case_id"]
         tid = f"eval_{cid.lower()}"
-        print(f"Evaluating {cid}...", flush=True)
+        import time; time.sleep(4.5); print(f"Evaluating {cid}...", flush=True)
         decision, state = orchestrator.run_case(
             broker_notes=case["broker_notes"],
             submission_channel="eval_benchmark",

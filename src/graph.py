@@ -5,6 +5,7 @@ from typing import Dict, List, Literal, Optional, Tuple, TypedDict
 from zoneinfo import ZoneInfo
 
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 
 from src.appetite_engine import AppetiteEngine
@@ -63,7 +64,19 @@ class UnderwritingOrchestrator:
         self.extractor = FactExtractor()
         self.engine = AppetiteEngine()
         self.retriever = HybridExplainableRetriever(force_reindex=force_reindex)
-        self.checkpointer = MemorySaver()
+        serde = JsonPlusSerializer(
+            allowed_msgpack_modules=[
+                ("src.schemas", "ApplicationFacts"),
+                ("src.schemas", "DocumentChecklist"),
+                ("src.schemas", "GuardrailAudit"),
+                ("src.schemas", "HitlCheckpoint"),
+                ("src.schemas", "NodeTelemetry"),
+                ("src.schemas", "PolicyChunk"),
+                ("src.schemas", "RiskFlag"),
+                ("src.schemas", "UnderwritingDecision"),
+            ]
+        )
+        self.checkpointer = MemorySaver(serde=serde)
         self.graph = self._build_graph()
 
     def _node_guardrails(self, state: UnderwritingState) -> Dict:

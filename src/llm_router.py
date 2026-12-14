@@ -33,9 +33,9 @@ if os.getenv("HF_TOKEN"):
 
 
 class LLMRouter:
-    """Multi-provider LLM router with circuit-breaker failover and native token counting."""
+    """Multi-provider LLM router with transient retry backoff, circuit-breaker failover, and token counting."""
 
-    def __init__(self, timeout_ms: int = 30000):
+    def __init__(self, timeout_ms: int = 30000, max_retries_per_route: int = 3):
         self.gemini_api_key = os.getenv("GEMINI_API_KEY")
         self.gemini_client = (
             genai.Client(
@@ -45,6 +45,7 @@ class LLMRouter:
             if self.gemini_api_key
             else None
         )
+        self.max_retries_per_route = max(1, max_retries_per_route)
         self._tripped_routes: dict[str, float] = {}
         self._cooldown_sec = 60.0
 
@@ -60,6 +61,14 @@ class LLMRouter:
 
     def _trip_circuit(self, route: ModelRoute) -> None:
         self._tripped_routes[f"{route.provider}:{route.model_name}"] = time.monotonic()
+
+    @staticmethod
+    def _is_transient_error(exc: Exception) -> bool:
+        err_str = str(exc).upper()
+        return any(
+            token in err_str
+            for token in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "DEADLINE_EXCEEDED", "TIMEOUT")
+        )
 
     def count_tokens(self, text: str, model_name: Optional[str] = None) -> int:
         """Uses native Gemini count_tokens() with tiktoken / heuristic fallback."""
@@ -84,6 +93,90 @@ class LLMRouter:
         except Exception:
             return max(1, int(len(text.split()) * 1.33))
 
+    def _invoke_single_route(
+        self,
+        route: ModelRoute,
+        contents: str,
+        system_instruction: str,
+        temperature: float,
+        max_output_tokens: int,
+        response_schema: Optional[Type[BaseModel]],
+        start_time: float,
+    ) -> Tuple[str, int, int, int, str]:
+        if route.provider == "gemini":
+            if not self.gemini_client:
+                raise RuntimeError("GEMINI_API_KEY not configured")
+            cfg_kwargs: dict[str, Any] = {
+                "system_instruction": system_instruction,
+                "temperature": temperature,
+                "max_output_tokens": max_output_tokens,
+            }
+            if response_schema is not None:
+                cfg_kwargs["response_mime_type"] = "application/json"
+                cfg_kwargs["response_schema"] = response_schema
+
+            response = self.gemini_client.models.generate_content(
+                model=route.model_name,
+                contents=contents,
+                config=types.GenerateContentConfig(**cfg_kwargs),
+            )
+            latency_ms = int((time.perf_counter() - start_time) * 1000)
+            usage = getattr(response, "usage_metadata", None)
+            p_tok = getattr(usage, "prompt_token_count", 0) or self.count_tokens(
+                f"{system_instruction}\n{contents}", route.model_name
+            )
+            c_tok = getattr(usage, "candidates_token_count", 0) or self.count_tokens(
+                response.text or "", route.model_name
+            )
+            return (response.text or "").strip(), latency_ms, p_tok, c_tok, f"gemini/{route.model_name}"
+
+        if route.provider == "openai_compat":
+            from openai import OpenAI  # type: ignore
+
+            oai = OpenAI(
+                api_key=os.getenv("OPENAI_API_KEY"),
+                base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+            )
+            kwargs: dict[str, Any] = {
+                "model": route.model_name,
+                "temperature": temperature,
+                "max_tokens": max_output_tokens,
+                "messages": [
+                    {"role": "system", "content": system_instruction},
+                    {"role": "user", "content": contents},
+                ],
+            }
+            if response_schema is not None:
+                kwargs["response_format"] = {"type": "json_object"}
+            comp = oai.chat.completions.create(**kwargs)
+            latency_ms = int((time.perf_counter() - start_time) * 1000)
+            txt = (comp.choices[0].message.content or "").strip()
+            usage = getattr(comp, "usage", None)
+            p_tok = getattr(usage, "prompt_tokens", 0) or self.count_tokens(contents)
+            c_tok = getattr(usage, "completion_tokens", 0) or self.count_tokens(txt)
+            return txt, latency_ms, p_tok, c_tok, f"openai/{route.model_name}"
+
+        if route.provider == "huggingface":
+            from huggingface_hub import InferenceClient  # type: ignore
+
+            hf = InferenceClient(token=os.getenv("HF_TOKEN"))
+            comp = hf.chat_completion(
+                model=route.model_name,
+                messages=[
+                    {"role": "system", "content": system_instruction},
+                    {"role": "user", "content": contents},
+                ],
+                temperature=max(0.01, temperature),
+                max_tokens=max_output_tokens,
+            )
+            latency_ms = int((time.perf_counter() - start_time) * 1000)
+            txt = (comp.choices[0].message.content or "").strip()
+            p_tok = self.count_tokens(f"{system_instruction}\n{contents}")
+            c_tok = self.count_tokens(txt)
+            return txt, latency_ms, p_tok, c_tok, f"hf/{route.model_name}"
+
+        raise ValueError(f"Unsupported provider: {route.provider}")
+
     def generate(
         self,
         contents: str,
@@ -94,95 +187,35 @@ class LLMRouter:
         routes: Optional[List[ModelRoute]] = None,
     ) -> Tuple[str, int, int, int, str]:
         """
-        Executes generation across configured provider routes with backoff + circuit breaker.
+        Executes generation across configured provider routes with per-route backoff + circuit breaker.
         Returns: (raw_text, latency_ms, prompt_tokens, completion_tokens, model_label)
         """
         active_routes = routes or DEFAULT_ROUTES
         start_time = time.perf_counter()
         last_error: Optional[Exception] = None
 
-        for attempt, route in enumerate(active_routes):
+        for route in active_routes:
             if self._is_tripped(route):
                 continue
 
-            try:
-                if route.provider == "gemini":
-                    if not self.gemini_client:
-                        raise RuntimeError("GEMINI_API_KEY not configured")
-                    cfg_kwargs: dict[str, Any] = {
-                        "system_instruction": system_instruction,
-                        "temperature": temperature,
-                        "max_output_tokens": max_output_tokens,
-                    }
-                    if response_schema is not None:
-                        cfg_kwargs["response_mime_type"] = "application/json"
-                        cfg_kwargs["response_schema"] = response_schema
-
-                    response = self.gemini_client.models.generate_content(
-                        model=route.model_name,
+            for attempt in range(self.max_retries_per_route):
+                try:
+                    return self._invoke_single_route(
+                        route=route,
                         contents=contents,
-                        config=types.GenerateContentConfig(**cfg_kwargs),
+                        system_instruction=system_instruction,
+                        temperature=temperature,
+                        max_output_tokens=max_output_tokens,
+                        response_schema=response_schema,
+                        start_time=start_time,
                     )
-                    latency_ms = int((time.perf_counter() - start_time) * 1000)
-                    usage = getattr(response, "usage_metadata", None)
-                    p_tok = getattr(usage, "prompt_token_count", 0) or self.count_tokens(
-                        f"{system_instruction}\n{contents}", route.model_name
-                    )
-                    c_tok = getattr(usage, "candidates_token_count", 0) or self.count_tokens(
-                        response.text or "", route.model_name
-                    )
-                    return (response.text or "").strip(), latency_ms, p_tok, c_tok, f"gemini/{route.model_name}"
-
-                if route.provider == "openai_compat":
-                    from openai import OpenAI  # type: ignore
-
-                    oai = OpenAI(
-                        api_key=os.getenv("OPENAI_API_KEY"),
-                        base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
-                    )
-                    kwargs: dict[str, Any] = {
-                        "model": route.model_name,
-                        "temperature": temperature,
-                        "max_tokens": max_output_tokens,
-                        "messages": [
-                            {"role": "system", "content": system_instruction},
-                            {"role": "user", "content": contents},
-                        ],
-                    }
-                    if response_schema is not None:
-                        kwargs["response_format"] = {"type": "json_object"}
-                    comp = oai.chat.completions.create(**kwargs)
-                    latency_ms = int((time.perf_counter() - start_time) * 1000)
-                    txt = (comp.choices[0].message.content or "").strip()
-                    usage = getattr(comp, "usage", None)
-                    p_tok = getattr(usage, "prompt_tokens", 0) or self.count_tokens(contents)
-                    c_tok = getattr(usage, "completion_tokens", 0) or self.count_tokens(txt)
-                    return txt, latency_ms, p_tok, c_tok, f"openai/{route.model_name}"
-
-                if route.provider == "huggingface":
-                    from huggingface_hub import InferenceClient  # type: ignore
-
-                    hf = InferenceClient(token=os.getenv("HF_TOKEN"))
-                    comp = hf.chat_completion(
-                        model=route.model_name,
-                        messages=[
-                            {"role": "system", "content": system_instruction},
-                            {"role": "user", "content": contents},
-                        ],
-                        temperature=max(0.01, temperature),
-                        max_tokens=max_output_tokens,
-                    )
-                    latency_ms = int((time.perf_counter() - start_time) * 1000)
-                    txt = (comp.choices[0].message.content or "").strip()
-                    p_tok = self.count_tokens(f"{system_instruction}\n{contents}")
-                    c_tok = self.count_tokens(txt)
-                    return txt, latency_ms, p_tok, c_tok, f"hf/{route.model_name}"
-
-            except Exception as exc:
-                last_error = exc
-                if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
-                    self._trip_circuit(route)
-                if attempt < len(active_routes) - 1:
-                    time.sleep((2 ** attempt) + random.uniform(0.1, 0.4))
+                except Exception as exc:
+                    last_error = exc
+                    if self._is_transient_error(exc) and attempt < self.max_retries_per_route - 1:
+                        time.sleep((2 ** (attempt + 1)) + random.uniform(0.2, 0.8))
+                        continue
+                    if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
+                        self._trip_circuit(route)
+                    break
 
         raise RuntimeError(f"LLMRouter failed across all active routes: {last_error}")
