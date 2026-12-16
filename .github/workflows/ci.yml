@@ -1,4 +1,4 @@
-name: UK SBTL v2.1 Offline Regression CI
+name: UK SBTL v2.2 Offline Regression CI
 
 on:
   push:
@@ -13,10 +13,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
 
       - name: Install dependencies
@@ -25,7 +25,10 @@ jobs:
           pip install -r requirements.txt
 
       - name: Bytecode compile check across src/ and eval/
-        run: python -m compileall src eval api.py main.py
+        run: python -m compileall src eval tests api.py main.py
+
+      - name: Run offline unit tests (Router Failover & FinOps)
+        run: pytest -v
 
       - name: Verify Prompt Registry, Deterministic Credit Math & Security Guardrails
         env:
@@ -39,8 +42,9 @@ jobs:
 
           # 1. Prompt Registry integrity
           manifest = get_prompt_manifest()
+          assert manifest["registry_version"] == "v2.2.0"
           assert "extractor" in manifest and "commentary" in manifest and "uw_copilot" in manifest
-          assert get_prompt("extractor").version == "extractor_v2.1"
+          assert get_prompt("extractor").version == "extractor_v2.2"
 
           # 2. Deterministic Credit Math & Policy Engine
           engine = AppetiteEngine()

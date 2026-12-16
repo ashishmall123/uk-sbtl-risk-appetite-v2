@@ -10,4 +10,5 @@
 ## Verification Gate
 Before committing changes, run:
 ```bash
-python -m eval.evaluate_pipeline
+pytest -v
+python eval/evaluate_pipeline.py --calibrate
