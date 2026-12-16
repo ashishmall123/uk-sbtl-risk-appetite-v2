@@ -1,4 +1,4 @@
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -11,6 +11,9 @@ class PolicyChunk(BaseModel):
     content_hash: str
     policy_version: str = "2026.12"
     min_clearance: int = 1  # 1=broker_support, 2=underwriter, 3=senior_underwriter
+    effective_date: str = "2026-12-01"
+    authority_rank: int = 1
+    allowed_groups: List[str] = Field(default_factory=lambda: ["underwriting_all"])
     rerank_score: Optional[float] = None
 
 
@@ -106,6 +109,9 @@ class NodeTelemetry(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     model_used: Optional[str] = None
+    fallback_triggered: bool = False
+    estimated_cost_usd: float = 0.0
+    metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
 class UnderwritingDecision(BaseModel):
@@ -140,6 +146,8 @@ class UnderwritingDecision(BaseModel):
     node_telemetry: List[NodeTelemetry] = Field(default_factory=list)
     total_latency_ms: int = 0
     total_tokens: int = 0
+    total_estimated_cost_usd: float = 0.0
+    any_fallback_triggered: bool = False
 
 
 class TriageRequest(BaseModel):

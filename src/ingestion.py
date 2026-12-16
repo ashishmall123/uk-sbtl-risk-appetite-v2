@@ -1,4 +1,5 @@
 import hashlib
+import math
 import os
 import re
 from pathlib import Path
@@ -84,6 +85,13 @@ class PolicyIngestionPipeline:
             metadata={"hnsw:space": "cosine"},
         )
 
+    @staticmethod
+    def _l2_normalize(vec: List[float]) -> List[float]:
+        norm = math.sqrt(sum(x * x for x in vec))
+        if norm <= 1e-12:
+            return vec
+        return [x / norm for x in vec]
+
     def parse_policy_documents(self) -> List[PolicyChunk]:
         if not self.policy_dir.exists():
             raise FileNotFoundError(f"Policy directory not found: {self.policy_dir}")
@@ -106,13 +114,15 @@ class PolicyIngestionPipeline:
 
                 rule_id = rule_match.group(1)
                 first_line = text.splitlines()[0].lstrip("#").strip()
-                content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
                 clearance = infer_min_clearance(rule_id, text)
+                domain = infer_policy_domain(md_file.name)
+                hash_payload = f"{self.policy_version}|{clearance}|{domain}|{text}"
+                content_hash = hashlib.sha256(hash_payload.encode("utf-8")).hexdigest()
 
                 chunks.append(
                     PolicyChunk(
                         rule_id=rule_id,
-                        policy_domain=infer_policy_domain(md_file.name),
+                        policy_domain=domain,
                         source_file=md_file.name,
                         heading=first_line,
                         content=text,
@@ -132,10 +142,10 @@ class PolicyIngestionPipeline:
                 output_dimensionality=MRL_DIMENSIONS,
             ),
         )
-        return [emb.values for emb in response.embeddings]
+        return [self._l2_normalize(list(emb.values)) for emb in response.embeddings]
 
     def sync_index(self, force_reindex: bool = False) -> List[PolicyChunk]:
-        """Incrementally embeds version-namespaced child sub-chunks using Matryoshka 768d vectors."""
+        """Incrementally embeds version-namespaced child sub-chunks using L2-normalized Matryoshka 768d vectors."""
         parsed_chunks = self.parse_policy_documents()
         existing = self.collection.get(
             where={"policy_version": self.policy_version},

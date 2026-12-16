@@ -1,6 +1,9 @@
+import math
 import os
 import re
-from typing import Dict, List, Optional, Tuple
+import time
+from collections import OrderedDict
+from typing import Any, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 from google import genai
@@ -23,9 +26,12 @@ class HybridExplainableRetriever:
     """
     Two-stage RBAC-enforced & Version-Scoped Hybrid RAG:
     1. Pre-Retrieval Clearance & Policy Version Gate (min_clearance <= user_clearance, policy_version == target)
-    2. Optional Sub-Query Decomposition + Parent-Child ChromaDB (768d MRL) & BM25 RRF
-    3. Parent Collapse -> Cross-Encoder Re-Ranking
+    2. Optional Sub-Query Decomposition + Parent-Child ChromaDB (768d MRL L2-normalized) & BM25 RRF
+    3. Parent Collapse -> Cross-Encoder Re-Ranking + Sub-Span Telemetry & RBAC-Keyed Query Cache
     """
+
+    CACHE_MAX_ENTRIES = 128
+    CACHE_TTL_SEC = 900.0  # 15 minutes
 
     def __init__(
         self,
@@ -48,9 +54,23 @@ class HybridExplainableRetriever:
         self.decomposer_prompt = get_prompt("subquery_decomposer")
         self.reranker = CrossEncoder(RERANK_MODEL)
 
+        # RBAC- and version-partitioned LRU/TTL cache for read-only policy lookups
+        self._query_cache: OrderedDict[Tuple[Any, ...], Tuple[float, List[PolicyChunk]]] = OrderedDict()
+        self.last_retrieval_metrics: Dict[str, Any] = {}
+
     @staticmethod
     def _tokenize(text: str) -> List[str]:
         return re.findall(r"[a-z0-9_]+", text.lower())
+
+    @staticmethod
+    def _l2_normalize(vec: List[float]) -> List[float]:
+        norm = math.sqrt(sum(x * x for x in vec))
+        if norm <= 1e-12:
+            return vec
+        return [x / norm for x in vec]
+
+    def clear_cache(self) -> None:
+        self._query_cache.clear()
 
     def _embed_query(self, query: str) -> Tuple[List[float], int]:
         resp = self.genai_client.models.embed_content(
@@ -62,7 +82,8 @@ class HybridExplainableRetriever:
             ),
         )
         tok_count = self.router.count_tokens(query, EMBED_MODEL)
-        return resp.embeddings[0].values, tok_count
+        normalized_vec = self._l2_normalize(list(resp.embeddings[0].values))
+        return normalized_vec, tok_count
 
     def decompose_subqueries(self, query: str) -> Tuple[List[str], int]:
         """Splits multi-exception queries into 2-3 targeted risk-dimension sub-queries."""
@@ -145,12 +166,43 @@ class HybridExplainableRetriever:
         user_clearance: int = 2,
         decompose_queries: bool = False,
         policy_version: Optional[str] = None,
+        strict_relevance_floor: bool = False,
     ) -> Tuple[List[PolicyChunk], int]:
         """
         Executes Version-Pinned & RBAC-filtered Hybrid RAG with Parent-Child collapse.
         Returns: (final_parent_chunks, total_tokens_used)
         """
         target_version = policy_version or self.policy_version
+        use_cache = (
+            not triggered_rule_ids
+            and not decompose_queries
+            and not strict_relevance_floor
+        )
+        cache_key = (
+            target_version,
+            user_clearance,
+            domain_filter or "all",
+            top_k,
+            round(min_rerank_score, 3),
+            query.lower().strip(),
+        )
+
+        if use_cache and cache_key in self._query_cache:
+            cached_ts, cached_chunks = self._query_cache[cache_key]
+            if (time.monotonic() - cached_ts) <= self.CACHE_TTL_SEC:
+                # Re-verify clearance invariant before serving cached chunks
+                verified = [c for c in cached_chunks if c.min_clearance <= user_clearance]
+                self._query_cache.move_to_end(cache_key)
+                self.last_retrieval_metrics = {
+                    "embed_ms": 0,
+                    "bm25_ms": 0,
+                    "rerank_ms": 0,
+                    "candidates_reranked": 0,
+                    "cache_hit": True,
+                }
+                return [c.model_copy() for c in verified], 0
+            del self._query_cache[cache_key]
+
         active_chunk_map = self._load_historical_chunks(target_version)
 
         mandatory_chunks = self._hydrate_triggered_rules(
@@ -176,16 +228,24 @@ class HybridExplainableRetriever:
         k = 60
         n_pool = min(stage1_pool, max(1, len(active_chunk_map) * 2))
 
-        # Build version-scoped BM25 index if querying an archived policy edition
         if target_version == self.policy_version:
             bm25_engine = self.bm25
             bm25_ids = self.corpus_ids
         else:
             bm25_ids = list(active_chunk_map.keys())
-            bm25_engine = BM25Okapi([self._tokenize(active_chunk_map[r].content) for r in bm25_ids]) if bm25_ids else None
+            bm25_engine = (
+                BM25Okapi([self._tokenize(active_chunk_map[r].content) for r in bm25_ids])
+                if bm25_ids
+                else None
+            )
+
+        embed_ms_total = 0.0
+        bm25_ms_total = 0.0
 
         for subq in subqueries:
+            t_emb = time.perf_counter()
             query_vec, embed_tokens = self._embed_query(subq)
+            embed_ms_total += (time.perf_counter() - t_emb) * 1000.0
             total_tokens += embed_tokens
 
             # Stage 1A: Child-level Dense Search in ChromaDB -> Parent Collapse
@@ -204,6 +264,7 @@ class HybridExplainableRetriever:
                             dense_parent_ids.append(pid)
 
             # Stage 1B: RBAC & Version-Filtered BM25 Lexical Search
+            t_bm25 = time.perf_counter()
             sparse_parent_ids: List[str] = []
             if bm25_engine and bm25_ids:
                 bm25_scores = bm25_engine.get_scores(self._tokenize(subq))
@@ -221,6 +282,7 @@ class HybridExplainableRetriever:
                     sparse_parent_ids.append(rid)
                     if len(sparse_parent_ids) >= stage1_pool:
                         break
+            bm25_ms_total += (time.perf_counter() - t_bm25) * 1000.0
 
             for rank, pid in enumerate(dense_parent_ids, start=1):
                 rrf_scores[pid] = rrf_scores.get(pid, 0.0) + (1.0 / (k + rank))
@@ -241,6 +303,7 @@ class HybridExplainableRetriever:
             active_chunk_map[rid] for rid in candidate_ids if rid not in seen_ids
         ]
         supporting_chunks: List[PolicyChunk] = []
+        t_rerank = time.perf_counter()
 
         if remaining_candidates:
             pairs = [(query, c.content) for c in remaining_candidates]
@@ -253,8 +316,27 @@ class HybridExplainableRetriever:
             scored_remaining.sort(key=lambda c: c.rerank_score or -999.0, reverse=True)
 
             for idx, chunk in enumerate(scored_remaining):
-                if idx < 4 or (chunk.rerank_score is not None and chunk.rerank_score >= min_rerank_score):
+                passes_score = chunk.rerank_score is not None and chunk.rerank_score >= min_rerank_score
+                if strict_relevance_floor:
+                    if passes_score:
+                        supporting_chunks.append(chunk)
+                elif idx < 4 or passes_score:
                     supporting_chunks.append(chunk)
 
+        rerank_ms_total = (time.perf_counter() - t_rerank) * 1000.0
         final_chunks = (mandatory_chunks + supporting_chunks)[:top_k]
+
+        self.last_retrieval_metrics = {
+            "embed_ms": round(embed_ms_total, 2),
+            "bm25_ms": round(bm25_ms_total, 2),
+            "rerank_ms": round(rerank_ms_total, 2),
+            "candidates_reranked": len(remaining_candidates),
+            "cache_hit": False,
+        }
+
+        if use_cache:
+            self._query_cache[cache_key] = (time.monotonic(), [c.model_copy() for c in final_chunks])
+            if len(self._query_cache) > self.CACHE_MAX_ENTRIES:
+                self._query_cache.popitem(last=False)
+
         return final_chunks, total_tokens

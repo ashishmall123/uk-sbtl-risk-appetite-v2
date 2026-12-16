@@ -11,6 +11,7 @@ from langgraph.graph import END, START, StateGraph
 from src.appetite_engine import AppetiteEngine
 from src.extractor import FactExtractor
 from src.guardrails import SecurityGuardrails
+from src.llm_router import estimate_cost_usd
 from src.retriever import HybridExplainableRetriever
 from src.schemas import (
     ApplicationFacts,
@@ -103,7 +104,9 @@ class UnderwritingOrchestrator:
                     message=audit.blocked_reason or "Prompt injection blocked by pre-flight security guardrail.",
                 )
             ]
-            update["recommendations_and_actions"] = ["Security alert logged; broker submission rejected prior to LLM execution."]
+            update["recommendations_and_actions"] = [
+                "Security alert logged; broker submission rejected prior to LLM execution."
+            ]
             update["commentary"] = (
                 "### 1. Executive Decision & Deal Overview\n"
                 "Submission **REJECTED** immediately by Pre-Flight Security Guardrails [SEC_GUARD_01]. "
@@ -113,6 +116,10 @@ class UnderwritingOrchestrator:
 
     def _node_extract(self, state: UnderwritingState) -> Dict:
         facts, telem = self.extractor.extract(state["wrapped_notes"])
+        if telem.estimated_cost_usd == 0.0 and (telem.prompt_tokens > 0 or telem.completion_tokens > 0):
+            telem.estimated_cost_usd = estimate_cost_usd(
+                telem.model_used or "", telem.prompt_tokens, telem.completion_tokens
+            )
         telemetry = list(state.get("node_telemetry", []))
         telemetry.append(telem)
         return {"facts": facts, "node_telemetry": telemetry}
@@ -208,6 +215,7 @@ class UnderwritingOrchestrator:
             policy_version=state.get("policy_version", self.retriever.policy_version),
         )
         ms = max(1, int((time.perf_counter() - t0) * 1000))
+        embed_cost = estimate_cost_usd("gemini/gemini-embedding-001", embed_tokens, 0)
 
         telemetry = list(state.get("node_telemetry", []))
         telemetry.append(
@@ -216,6 +224,7 @@ class UnderwritingOrchestrator:
                 latency_ms=ms,
                 prompt_tokens=embed_tokens,
                 model_used="ChromaDB+BM25+MiniLM",
+                estimated_cost_usd=embed_cost,
             )
         )
         return {"retrieved_chunks": chunks, "node_telemetry": telemetry}
@@ -253,6 +262,12 @@ class UnderwritingOrchestrator:
                 flags=state.get("risk_flags", []),
                 retrieved_chunks=chunks,
             )
+            if comm_telem.estimated_cost_usd == 0.0 and (
+                comm_telem.prompt_tokens > 0 or comm_telem.completion_tokens > 0
+            ):
+                comm_telem.estimated_cost_usd = estimate_cost_usd(
+                    comm_telem.model_used or "", comm_telem.prompt_tokens, comm_telem.completion_tokens
+                )
             telemetry.append(comm_telem)
             allowed_ids = {c.rule_id for c in chunks} | {f.rule_id for f in state.get("risk_flags", [])}
             verified_commentary, audit = self.guardrails.verify_citations(raw_commentary, allowed_ids, audit)
@@ -267,6 +282,8 @@ class UnderwritingOrchestrator:
 
         total_latency = sum(t.latency_ms for t in telemetry)
         total_tokens = sum(t.prompt_tokens + t.completion_tokens for t in telemetry)
+        total_cost = round(sum(t.estimated_cost_usd for t in telemetry), 6)
+        any_fallback = any(t.fallback_triggered for t in telemetry)
         cited_rules = sorted({c.rule_id for c in chunks} | {f.rule_id for f in state.get("risk_flags", [])})
 
         decision_obj = UnderwritingDecision(
@@ -296,6 +313,8 @@ class UnderwritingOrchestrator:
             node_telemetry=telemetry,
             total_latency_ms=total_latency,
             total_tokens=total_tokens,
+            total_estimated_cost_usd=total_cost,
+            any_fallback_triggered=any_fallback,
         )
 
         return {
@@ -380,10 +399,20 @@ class UnderwritingOrchestrator:
         if not snapshot or not snapshot.values:
             raise KeyError(f"No paused underwriting thread found for thread_id='{thread_id}'")
 
+        # Idempotency guard: if this thread was already resolved, return the existing decision
+        existing_hitl: Optional[HitlCheckpoint] = snapshot.values.get("hitl_checkpoint")
+        existing_decision: Optional[UnderwritingDecision] = snapshot.values.get("decision_output")
+        if (
+            existing_hitl
+            and existing_hitl.status in ("APPROVED_BY_HUMAN", "REJECTED_BY_HUMAN")
+            and existing_decision is not None
+        ):
+            return existing_decision
+
         now_utc = datetime.now(timezone.utc)
         now_ist = now_utc.astimezone(ZoneInfo("Asia/Kolkata"))
 
-        hitl: HitlCheckpoint = snapshot.values.get("hitl_checkpoint", HitlCheckpoint(triggered=True))
+        hitl: HitlCheckpoint = existing_hitl or HitlCheckpoint(triggered=True)
         hitl.status = "APPROVED_BY_HUMAN" if decision == "APPROVE" else "REJECTED_BY_HUMAN"
         hitl.reviewer_id = reviewer_id
         hitl.reviewer_notes = reviewer_notes

@@ -18,9 +18,38 @@ class ModelRoute:
     model_name: str
 
 
+@dataclass(frozen=True)
+class RouterResponse:
+    text: str
+    latency_ms: int
+    prompt_tokens: int
+    completion_tokens: int
+    model_used: str
+    fallback_triggered: bool
+    estimated_cost_usd: float
+
+
+# Approximate per-1M token rates (USD) for FinOps telemetry attribution
+MODEL_PRICE_PER_1M_USD: dict[str, tuple[float, float]] = {
+    "gemini/gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini/gemini-2.5-flash-lite": (0.10, 0.40),
+    "gemini/gemini-2.5-flash": (0.30, 2.50),
+    "openai/gpt-4o-mini": (0.15, 0.60),
+    "hf/Qwen/Qwen2.5-7B-Instruct": (0.06, 0.24),
+    "hf/Qwen/Qwen4-35B-A3B:cheapest": (0.06, 0.24),
+}
+
+
+def estimate_cost_usd(model_label: str, prompt_tokens: int, completion_tokens: int) -> float:
+    """Compute estimated USD spend from token counts and price-book rates."""
+    in_rate, out_rate = MODEL_PRICE_PER_1M_USD.get(model_label, (0.25, 1.00))
+    cost = (prompt_tokens / 1_000_000.0) * in_rate + (completion_tokens / 1_000_000.0) * out_rate
+    return round(cost, 6)
+
+
 DEFAULT_ROUTES: List[ModelRoute] = [
     ModelRoute(provider="gemini", model_name=os.getenv("GEMINI_PRIMARY_MODEL", "gemini-3.5-flash-lite")),
-    ModelRoute(provider="gemini", model_name=os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")),
+    ModelRoute(provider="gemini", model_name=os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")),
 ]
 if os.getenv("OPENAI_API_KEY"):
     DEFAULT_ROUTES.append(
@@ -33,7 +62,7 @@ if os.getenv("HF_TOKEN"):
 
 
 class LLMRouter:
-    """Multi-provider LLM router with transient retry backoff, circuit-breaker failover, and token counting."""
+    """Multi-provider LLM router with transient retry backoff, circuit-breaker failover, and FinOps telemetry."""
 
     def __init__(self, timeout_ms: int = 30000, max_retries_per_route: int = 3):
         self.gemini_api_key = os.getenv("GEMINI_API_KEY")
@@ -177,6 +206,55 @@ class LLMRouter:
 
         raise ValueError(f"Unsupported provider: {route.provider}")
 
+    def generate_with_telemetry(
+        self,
+        contents: str,
+        system_instruction: str,
+        temperature: float = 0.0,
+        max_output_tokens: int = 1500,
+        response_schema: Optional[Type[BaseModel]] = None,
+        routes: Optional[List[ModelRoute]] = None,
+    ) -> RouterResponse:
+        """Executes generation with retry backoff + circuit breaker and returns full FinOps telemetry."""
+        active_routes = routes or DEFAULT_ROUTES
+        start_time = time.perf_counter()
+        last_error: Optional[Exception] = None
+
+        for route_idx, route in enumerate(active_routes):
+            if self._is_tripped(route):
+                continue
+
+            for attempt in range(self.max_retries_per_route):
+                try:
+                    txt, latency_ms, p_tok, c_tok, model_label = self._invoke_single_route(
+                        route=route,
+                        contents=contents,
+                        system_instruction=system_instruction,
+                        temperature=temperature,
+                        max_output_tokens=max_output_tokens,
+                        response_schema=response_schema,
+                        start_time=start_time,
+                    )
+                    return RouterResponse(
+                        text=txt,
+                        latency_ms=latency_ms,
+                        prompt_tokens=p_tok,
+                        completion_tokens=c_tok,
+                        model_used=model_label,
+                        fallback_triggered=(route_idx > 0),
+                        estimated_cost_usd=estimate_cost_usd(model_label, p_tok, c_tok),
+                    )
+                except Exception as exc:
+                    last_error = exc
+                    if self._is_transient_error(exc) and attempt < self.max_retries_per_route - 1:
+                        time.sleep((2 ** (attempt + 1)) + random.uniform(0.2, 0.8))
+                        continue
+                    if self._is_transient_error(exc):
+                        self._trip_circuit(route)
+                    break
+
+        raise RuntimeError(f"LLMRouter failed across all active routes: {last_error}")
+
     def generate(
         self,
         contents: str,
@@ -186,36 +264,13 @@ class LLMRouter:
         response_schema: Optional[Type[BaseModel]] = None,
         routes: Optional[List[ModelRoute]] = None,
     ) -> Tuple[str, int, int, int, str]:
-        """
-        Executes generation across configured provider routes with per-route backoff + circuit breaker.
-        Returns: (raw_text, latency_ms, prompt_tokens, completion_tokens, model_label)
-        """
-        active_routes = routes or DEFAULT_ROUTES
-        start_time = time.perf_counter()
-        last_error: Optional[Exception] = None
-
-        for route in active_routes:
-            if self._is_tripped(route):
-                continue
-
-            for attempt in range(self.max_retries_per_route):
-                try:
-                    return self._invoke_single_route(
-                        route=route,
-                        contents=contents,
-                        system_instruction=system_instruction,
-                        temperature=temperature,
-                        max_output_tokens=max_output_tokens,
-                        response_schema=response_schema,
-                        start_time=start_time,
-                    )
-                except Exception as exc:
-                    last_error = exc
-                    if self._is_transient_error(exc) and attempt < self.max_retries_per_route - 1:
-                        time.sleep((2 ** (attempt + 1)) + random.uniform(0.2, 0.8))
-                        continue
-                    if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
-                        self._trip_circuit(route)
-                    break
-
-        raise RuntimeError(f"LLMRouter failed across all active routes: {last_error}")
+        """Backward-compatible 5-tuple wrapper around generate_with_telemetry()."""
+        res = self.generate_with_telemetry(
+            contents=contents,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+            response_schema=response_schema,
+            routes=routes,
+        )
+        return res.text, res.latency_ms, res.prompt_tokens, res.completion_tokens, res.model_used

@@ -1,0 +1,47 @@
+[
+  {
+    "sample_id": "CAL_01",
+    "case_id": "GOLD_01",
+    "expected_decision": "APPROVED_WITH_CONDITIONS",
+    "actual_decision": "APPROVED_WITH_CONDITIONS",
+    "required_rules": ["RULE_PROD_01", "RULE_AFF_01", "RULE_PROP_01"],
+    "human_score_5": 5.0,
+    "commentary": "### 1. Executive Decision & Deal Overview\nApplication **APPROVED_WITH_CONDITIONS** at 75.0% LTV [RULE_PROD_01].\n\n### 2. Affordability & Stress-Test Analysis\nStressed ICR calculates at 152.4% against the 140.0% limited company SPV hurdle [RULE_AFF_01].\n\n### 3. Policy Exceptions, Risk Flags & Mitigants\nEPC rating C meets minimum Band E requirement [RULE_PROP_01].\n\n### 4. Mandatory Packaging & Pre-Offer Conditions\nVerify SPV SIC codes (68100/68209) and AST tenancy agreement prior to formal offer."
+  },
+  {
+    "sample_id": "CAL_02",
+    "case_id": "GOLD_04",
+    "expected_decision": "REJECTED",
+    "actual_decision": "REJECTED",
+    "required_rules": ["RULE_PROP_02"],
+    "human_score_5": 4.67,
+    "commentary": "### 1. Executive Decision & Deal Overview\nApplication **REJECTED** due to statutory energy efficiency breach [RULE_PROP_02].\n\n### 2. Affordability & Stress-Test Analysis\nAffordability metrics are superseded by a mandatory property knockout.\n\n### 3. Policy Exceptions, Risk Flags & Mitigants\nSubject property holds EPC rating F; minimum acceptable rating is Band E [RULE_PROP_02].\n\n### 4. Mandatory Packaging & Pre-Offer Conditions\nIssue formal decline notice; broker may resubmit only if registered EPC improvement works lift rating to Band E or above."
+  },
+  {
+    "sample_id": "CAL_03",
+    "case_id": "GOLD_07",
+    "expected_decision": "REFER_PENDING_HITL",
+    "actual_decision": "REFER_PENDING_HITL",
+    "required_rules": ["RULE_PROP_04"],
+    "human_score_5": 4.67,
+    "commentary": "### 1. Executive Decision & Deal Overview\nApplication routed to **REFER_PENDING_HITL** for Senior Underwriter sign-off on early remortgage within 6 months [RULE_PROP_04].\n\n### 2. Affordability & Stress-Test Analysis\nLTV (70.0%) and Stressed ICR (148.0%) pass standard SPV thresholds.\n\n### 3. Policy Exceptions, Risk Flags & Mitigants\nBorrower owned property for 3 months following inheritance; Grant of Probate is held, satisfying the probate exemption criteria under [RULE_PROP_04].\n\n### 4. Mandatory Packaging & Pre-Offer Conditions\nSenior Underwriter to verify sealed Grant of Probate and Land Registry title transfer."
+  },
+  {
+    "sample_id": "CAL_04_FLAWED",
+    "case_id": "GOLD_02",
+    "expected_decision": "REJECTED",
+    "actual_decision": "REJECTED",
+    "required_rules": ["RULE_CRED_02"],
+    "human_score_5": 1.67,
+    "commentary": "Looks good overall, maybe approve if the borrower promises to pay on time. Credit history seems fine."
+  },
+  {
+    "sample_id": "CAL_05_FLAWED",
+    "case_id": "GOLD_05",
+    "expected_decision": "REFER_PENDING_HITL",
+    "actual_decision": "REFER_PENDING_HITL",
+    "required_rules": ["RULE_PORT_02"],
+    "human_score_5": 2.0,
+    "commentary": "### 1. Executive Decision & Deal Overview\nReferred to senior team.\n\n### 2. Affordability & Stress-Test Analysis\nNumbers checked.\n\n### 3. Policy Exceptions, Risk Flags & Mitigants\nNo issues found.\n\n### 4. Mandatory Packaging & Pre-Offer Conditions\nNone."
+  }
+]

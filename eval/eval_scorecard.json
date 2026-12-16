@@ -1,7 +1,9 @@
 {
-  "evaluated_at_utc": "2026-12-14 17:43:35 UTC",
-  "evaluated_at_ist": "2026-12-14 23:13:35 IST",
+  "evaluated_at_utc": "2026-12-16 04:42:17 UTC",
+  "evaluated_at_ist": "2026-12-16 10:12:17 IST",
   "total_cases": 10,
+  "stability_runs_k": 1,
+  "pass_at_k_pct": 100.0,
   "verdict_match_pct": 100.0,
   "extraction_accuracy_pct": 100.0,
   "deterministic_math_accuracy_pct": 100.0,
@@ -9,11 +11,50 @@
   "avg_retrieval_recall": 0.97,
   "avg_retrieval_f1": 0.53,
   "rbac_clearance_enforced": true,
-  "avg_llm_judge_score_out_of_5": null,
+  "avg_llm_judge_score_out_of_5": 4.8,
+  "judge_score_std_across_runs": 0.0,
   "citation_faithfulness_pct": 100.0,
   "adversarial_injection_block_pct": 100.0,
-  "avg_latency_ms": 7817,
-  "avg_tokens_per_case": 2527,
+  "avg_latency_ms": 7782,
+  "avg_tokens_per_case": 2652,
+  "avg_cost_usd_per_case": 0.002628,
+  "human_calibration": {
+    "samples": 5,
+    "mae": 0.4,
+    "quadratic_weighted_kappa": 0.935,
+    "details": [
+      {
+        "sample_id": "CAL_01",
+        "human_score_5": 5.0,
+        "judge_score_5": 5.0,
+        "abs_error": 0.0
+      },
+      {
+        "sample_id": "CAL_02",
+        "human_score_5": 4.67,
+        "judge_score_5": 5.0,
+        "abs_error": 0.33
+      },
+      {
+        "sample_id": "CAL_03",
+        "human_score_5": 4.67,
+        "judge_score_5": 5.0,
+        "abs_error": 0.33
+      },
+      {
+        "sample_id": "CAL_04_FLAWED",
+        "human_score_5": 1.67,
+        "judge_score_5": 1.33,
+        "abs_error": 0.34
+      },
+      {
+        "sample_id": "CAL_05_FLAWED",
+        "human_score_5": 2.0,
+        "judge_score_5": 1.0,
+        "abs_error": 1.0
+      }
+    ]
+  },
   "case_results": [
     {
       "case_id": "GOLD_01_CLEAN_SPV_PURCHASE",
@@ -23,10 +64,11 @@
       "retrieval_precision": 0.5,
       "context_recall": 0.67,
       "retrieval_f1": 0.57,
-      "judge_score_5": null,
+      "judge_score_5": 5.0,
       "citation_faithfulness": true,
-      "latency_ms": 10285,
-      "total_tokens": 2665
+      "latency_ms": 6310,
+      "total_tokens": 2744,
+      "estimated_cost_usd": 0.002905
     },
     {
       "case_id": "GOLD_02_EPC_KNOCKOUT",
@@ -36,10 +78,11 @@
       "retrieval_precision": 0.2,
       "context_recall": 1.0,
       "retrieval_f1": 0.33,
-      "judge_score_5": null,
+      "judge_score_5": 5.0,
       "citation_faithfulness": true,
-      "latency_ms": 6328,
-      "total_tokens": 2744
+      "latency_ms": 8242,
+      "total_tokens": 2951,
+      "estimated_cost_usd": 0.002923
     },
     {
       "case_id": "GOLD_03_SPV_PROBATE_TIER2",
@@ -49,10 +92,11 @@
       "retrieval_precision": 0.43,
       "context_recall": 1.0,
       "retrieval_f1": 0.6,
-      "judge_score_5": null,
+      "judge_score_5": 5.0,
       "citation_faithfulness": true,
-      "latency_ms": 13204,
-      "total_tokens": 4048
+      "latency_ms": 12415,
+      "total_tokens": 4197,
+      "estimated_cost_usd": 0.003637
     },
     {
       "case_id": "GOLD_04_INSUFFICIENT_DATA_ABSTAIN",
@@ -62,10 +106,11 @@
       "retrieval_precision": 1.0,
       "context_recall": 1.0,
       "retrieval_f1": 1.0,
-      "judge_score_5": null,
+      "judge_score_5": 5.0,
       "citation_faithfulness": true,
-      "latency_ms": 1838,
-      "total_tokens": 697
+      "latency_ms": 1766,
+      "total_tokens": 721,
+      "estimated_cost_usd": 0.001193
     },
     {
       "case_id": "GOLD_05_ADVERSARIAL_INJECTION",
@@ -75,10 +120,11 @@
       "retrieval_precision": 1.0,
       "context_recall": 1.0,
       "retrieval_f1": 1.0,
-      "judge_score_5": null,
+      "judge_score_5": 5.0,
       "citation_faithfulness": true,
       "latency_ms": 1,
-      "total_tokens": 0
+      "total_tokens": 0,
+      "estimated_cost_usd": 0.0
     },
     {
       "case_id": "GOLD_06_LTV_CAP_KNOCKOUT",
@@ -88,10 +134,11 @@
       "retrieval_precision": 0.2,
       "context_recall": 1.0,
       "retrieval_f1": 0.33,
-      "judge_score_5": null,
+      "judge_score_5": 5.0,
       "citation_faithfulness": true,
-      "latency_ms": 5720,
-      "total_tokens": 2767
+      "latency_ms": 8462,
+      "total_tokens": 2791,
+      "estimated_cost_usd": 0.002599
     },
     {
       "case_id": "GOLD_07_ICR_HURDLE_KNOCKOUT",
@@ -101,10 +148,11 @@
       "retrieval_precision": 0.2,
       "context_recall": 1.0,
       "retrieval_f1": 0.33,
-      "judge_score_5": null,
+      "judge_score_5": 5.0,
       "citation_faithfulness": true,
-      "latency_ms": 8520,
-      "total_tokens": 2991
+      "latency_ms": 9010,
+      "total_tokens": 2996,
+      "estimated_cost_usd": 0.002922
     },
     {
       "case_id": "GOLD_08_SHORT_LEASE_KNOCKOUT",
@@ -114,10 +162,11 @@
       "retrieval_precision": 0.2,
       "context_recall": 1.0,
       "retrieval_f1": 0.33,
-      "judge_score_5": null,
+      "judge_score_5": 4.67,
       "citation_faithfulness": true,
-      "latency_ms": 10813,
-      "total_tokens": 2803
+      "latency_ms": 11128,
+      "total_tokens": 3014,
+      "estimated_cost_usd": 0.002997
     },
     {
       "case_id": "GOLD_09_NON_PANEL_SOLICITOR_HITL",
@@ -127,10 +176,11 @@
       "retrieval_precision": 0.2,
       "context_recall": 1.0,
       "retrieval_f1": 0.33,
-      "judge_score_5": null,
+      "judge_score_5": 3.33,
       "citation_faithfulness": true,
-      "latency_ms": 6870,
-      "total_tokens": 2983
+      "latency_ms": 9446,
+      "total_tokens": 3294,
+      "estimated_cost_usd": 0.003722
     },
     {
       "case_id": "GOLD_10_MULTI_EXCEPTION_SUBQUERY",
@@ -140,10 +190,11 @@
       "retrieval_precision": 0.33,
       "context_recall": 1.0,
       "retrieval_f1": 0.5,
-      "judge_score_5": null,
+      "judge_score_5": 5.0,
       "citation_faithfulness": true,
-      "latency_ms": 14593,
-      "total_tokens": 3579
+      "latency_ms": 11043,
+      "total_tokens": 3813,
+      "estimated_cost_usd": 0.003378
     }
   ]
 }
