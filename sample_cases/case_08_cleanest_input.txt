@@ -1,0 +1,46 @@
+{
+  "case_ref": "SBTL-2026-0914",
+  "applicant": {
+    "entity_name": "Sterling Property Holdings Ltd",
+    "entity_type": "UK_SPV_LIMITED_COMPANY",
+    "sic_codes": ["68100", "68209"],
+    "uk_resident": true,
+    "landlord_experience_years": 7,
+    "portfolio_count": 11,
+    "portfolio_value_gbp": 3450000,
+    "portfolio_debt_gbp": 2180000,
+    "portfolio_monthly_rent_gbp": 23500
+  },
+  "property": {
+    "address": "42 Deansgate Chambers, Manchester, M3 2BW",
+    "property_type": "SELF_CONTAINED_FLAT",
+    "tenure": "LEASEHOLD",
+    "lease_remaining_years": 118,
+    "property_value_gbp": 500000,
+    "months_owned": 2,
+    "ownership_acquisition": "PROBATE_INHERITANCE",
+    "epc_rating": "C",
+    "is_hmo": false,
+    "is_mufb": false,
+    "monthly_rent_gbp": 2700,
+    "tenancy_type": "SINGLE_AST_12M"
+  },
+  "loan": {
+    "purpose": "REMORTGAGE_CAPITAL_RAISE",
+    "capital_raise_gbp": 50000,
+    "loan_amount_gbp": 350000,
+    "term_years": 25,
+    "product_type": "2YR_FIXED",
+    "pay_rate_pct": 4.50
+  },
+  "credit_and_legal": {
+    "ccj_count_36m": 0,
+    "default_count_36m": 0,
+    "missed_mortgage_payments_36m": 0,
+    "bankruptcy_or_iva": false,
+    "solicitor_name": "Smith & Co Solicitors LLP",
+    "solicitor_on_lender_exchange": true,
+    "solicitor_cqs_accredited": true
+  },
+  "broker_notes": "Grant of Probate held; requesting <6 months ownership exception."
+}
